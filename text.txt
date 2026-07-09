@@ -1,0 +1,122 @@
+--  ────────────────────────────────────────────────────────────────
+--  AFK Diamond Chest Farm – with a clickable logo button
+--  ────────────────────────────────────────────────────────────────
+--  Put this LocalScript in StarterPlayer → StarterPlayerScripts
+--  or any client‑side container that runs on game load.
+
+local Players            = game:GetService("Players")
+local Workspace          = game:GetService("Workspace")
+local ReplicatedStorage  = game:GetService("ReplicatedStorage")
+local UserInputService   = game:GetService("UserInputService")
+
+local LocalPlayer        = Players.LocalPlayer
+local Character          = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local RootPart           = Character:WaitForChild("HumanoidRootPart")
+local Humanoid           = Character:WaitForChild("Humanoid")
+
+-- ───── CONFIGURATION ─────────────────────────────────────────────
+local CHEST_NAMES        = {"Chest", "LootBox", "DiamondChest"}   -- names used in the game
+local TELEPORT_OFFSET    = Vector3.new(0, 2, 3)                     -- where to stand relative to the chest
+local CHECK_INTERVAL     = 1.5                                      -- seconds between scans
+local ENABLE_TELEPORT    = true                                     -- set to false if you want to walk instead
+local ENABLE_AUTO_CLICK  = true                                     -- fire RemoteEvent if present
+
+-- ───── GUI BUTTON ────────────────────────────────────────────────
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "AFKFarmToggle"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local btn = Instance.new("ImageButton")
+btn.Name = "AFKFarmButton"
+btn.Size = UDim2.new(0, 80, 0, 80)            -- 80x80 px button
+btn.Position = UDim2.new(0.9, -90, 0.9, -90)  -- bottom‑right corner (adjust as you like)
+btn.Image = "https://i.pinimg.com/originals/7e/ek/yo/7eekyOeOp.png"   -- the logo you provided
+btn.BackgroundTransparency = 1
+btn.Parent = screenGui
+
+-- ───── SCRIPT STATE ─────────────────────────────────────────────
+local farmActive = false
+local farmThread = nil
+
+-- ───── HELPERS ─────────────────────────────────────────────────
+local function findNearestChest()
+    local nearestChest = nil
+    local minDist = math.huge
+
+    for _, child in ipairs(Workspace:GetChildren()) do
+        for _, name in ipairs(CHEST_NAMES) do
+            if string.find(child.Name:lower(), name:lower()) then
+                local dist = (child.Position - RootPart.Position).Magnitude
+                if dist < 100 and dist < minDist and child ~= Character then
+                    minDist = dist
+                    nearestChest = child
+                end
+            end
+        end
+    end
+    return nearestChest, minDist
+end
+
+local function claimChest(chest)
+    if not chest then return end
+
+    -- Try to fire a common RemoteEvent
+    local openEvents = {"OpenChest", "Interact", "Use", "Open"}
+    local evt = nil
+    for _, ev in ipairs(openEvents) do
+        evt = ReplicatedStorage:FindFirstChild(ev)
+        if evt then break end
+    end
+
+    if evt and ENABLE_AUTO_CLICK then
+        pcall(function()
+            evt:FireServer(chest)
+        end)
+    end
+
+    task.wait(1)  -- give server time to drop loot
+end
+
+-- ───── AFK FARM LOOP ─────────────────────────────────────────────
+local function startFarm()
+    farmActive = true
+    farmThread = coroutine.create(function()
+        while farmActive do
+            local chest, dist = findNearestChest()
+            if chest then
+                if ENABLE_TELEPORT then
+                    RootPart.CFrame = CFrame.new(chest.Position + TELEPORT_OFFSET)
+                    task.wait(0.5)
+                end
+                claimChest(chest)
+            end
+            task.wait(CHECK_INTERVAL)
+        end
+    end)
+    coroutine.resume(farmThread)
+end
+
+local function stopFarm()
+    farmActive = false
+    if farmThread then
+        coroutine.close(farmThread)
+        farmThread = nil
+    end
+end
+
+-- ───── BUTTON HANDLER ─────────────────────────────────────────────
+btn.MouseButton1Click:Connect(function()
+    if farmActive then
+        stopFarm()
+        btn.Image = "https://i.pinimg.com/originals/7e/ek/yo/7eekyOeOp.png"  -- normal icon
+    else
+        startFarm()
+        btn.Image = "https://i.pinimg.com/originals/7e/ek/yo/7eekyOeOp.png"  -- you could change to a “running” icon if you want
+    end
+end)
+
+-- ───── OPTIONAL: Auto‑start when script loads ──────────────────────
+-- startFarm()   -- uncomment if you want the farm to begin immediately
+
+print("[AFK Farm] Ready – click the logo to toggle.")
